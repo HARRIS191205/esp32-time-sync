@@ -1,41 +1,304 @@
 
-#include <BLEDevice.h>
-#include <BLEServer.h>
-#include <BLEUtils.h>
 
-#define SERVICE_UUID "12345678-1234-1234-1234-123456789000"
-#define CHARACTERISTIC_UUID "12345678-1234-1234-1234-123456789001"
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32 Time Sync</title>
 
-BLECharacteristic *pCharacteristic;
-
-void setup() {
-  Serial.begin(115200);
-
-  BLEDevice::init("ESP32_TIME_SYNC");
-
-  BLEServer *pServer = BLEDevice::createServer();
-
-  BLEService *pService =
-    pServer->createService(SERVICE_UUID);
-
-  pCharacteristic = pService->createCharacteristic(
-    CHARACTERISTIC_UUID,
-    BLECharacteristic::PROPERTY_READ |
-    BLECharacteristic::PROPERTY_WRITE
-  );
-
-  pCharacteristic->setValue("READY");
-
-  pService->start();
-
-  BLEAdvertising *pAdvertising =
-    BLEDevice::getAdvertising();
-
-  pAdvertising->addServiceUUID(SERVICE_UUID);
-  pAdvertising->start();
-
-  Serial.println("BLE SERVER READY");
+<style>
+* {
+  box-sizing: border-box;
 }
 
-void loop() {
+body {
+  background: #101820;
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+  padding: 20px;
 }
+
+.container {
+  max-width: 400px;
+  margin: 40px auto;
+  background: #1d2b36;
+  padding: 25px;
+  border-radius: 18px;
+}
+
+h1 {
+  font-size: 24px;
+}
+
+#clock {
+  font-size: 38px;
+  font-weight: bold;
+  margin-top: 25px;
+}
+
+#date {
+  color: #b9c7d1;
+  margin-bottom: 25px;
+}
+
+#status {
+  background: #101820;
+  padding: 15px;
+  border-radius: 10px;
+  margin-top: 20px;
+  overflow-wrap: anywhere;
+}
+
+button {
+  width: 100%;
+  padding: 15px;
+  margin-top: 12px;
+  border: none;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+#connect {
+  background: #1685e5;
+  color: white;
+}
+
+#disconnect {
+  background: #d9534f;
+  color: white;
+}
+
+#sync {
+  background: #20a568;
+  color: white;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.small {
+  color: #b9c7d1;
+  font-size: 12px;
+  margin-top: 15px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>ESP32 Time Sync</h1>
+
+<div id="clock">--:--:--</div>
+<div id="date">--/--/----</div>
+
+<button id="connect">CONNECT ESP32</button>
+<button id="disconnect" disabled>DISCONNECT</button>
+<button id="sync" disabled>SYNC TIME</button>
+
+<div id="status">Disconnected</div>
+
+<div class="small">
+Bluetooth Low Energy Connection
+</div>
+
+</div>
+
+<script>
+
+// BLE CONFIGURATION
+
+const SERVICE_UUID =
+"12345678-1234-1234-1234-123456789000";
+
+const CHARACTERISTIC_UUID =
+"12345678-1234-1234-1234-123456789001";
+
+let device = null;
+let characteristic = null;
+
+// ELEMENTS
+
+const statusText = document.getElementById("status");
+const connectButton = document.getElementById("connect");
+const disconnectButton = document.getElementById("disconnect");
+const syncButton = document.getElementById("sync");
+
+// CLOCK
+
+function updateClock() {
+
+  const now = new Date();
+
+  document.getElementById("clock").textContent =
+    now.toLocaleTimeString("en-GB", {
+      hour12: false
+    });
+
+  document.getElementById("date").textContent =
+    now.toLocaleDateString("en-GB");
+
+}
+
+updateClock();
+setInterval(updateClock, 1000);
+
+// CONNECTION STATUS
+
+function disconnected() {
+
+  characteristic = null;
+
+  syncButton.disabled = true;
+  disconnectButton.disabled = true;
+  connectButton.disabled = false;
+
+  statusText.textContent = "Disconnected";
+
+}
+
+// CONNECT BUTTON
+
+connectButton.addEventListener("click", async () => {
+
+  try {
+
+    if (!navigator.bluetooth) {
+      throw new Error(
+        "Web Bluetooth is not supported. Use Chrome on Android."
+      );
+    }
+
+    connectButton.disabled = true;
+
+    statusText.textContent =
+      "Opening Bluetooth device picker...";
+
+    // SHOW BLE DEVICES
+
+    device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: [SERVICE_UUID]
+    });
+
+    statusText.textContent =
+      "Selected: " + (device.name || "Unknown device");
+
+    device.addEventListener(
+      "gattserverdisconnected",
+      disconnected
+    );
+
+    // CONNECT TO ESP32
+
+    statusText.textContent =
+      "Connecting to ESP32...";
+
+    const server = await device.gatt.connect();
+
+    statusText.textContent =
+      "Connected. Searching service...";
+
+    // FIND SERVICE
+
+    const service =
+      await server.getPrimaryService(SERVICE_UUID);
+
+    statusText.textContent =
+      "Service found. Searching characteristic...";
+
+    // FIND CHARACTERISTIC
+
+    characteristic =
+      await service.getCharacteristic(CHARACTERISTIC_UUID);
+
+    // CONNECTION SUCCESS
+
+    statusText.textContent =
+      "CONNECTED TO ESP32!";
+
+    syncButton.disabled = false;
+    disconnectButton.disabled = false;
+
+  } catch(error) {
+
+    characteristic = null;
+
+    statusText.textContent =
+      "Error: " + error.name + " - " + error.message;
+
+    syncButton.disabled = true;
+    disconnectButton.disabled = true;
+    connectButton.disabled = false;
+
+    console.error(error);
+
+  }
+
+});
+
+// DISCONNECT BUTTON
+
+disconnectButton.addEventListener("click", () => {
+
+  if (device && device.gatt.connected) {
+    device.gatt.disconnect();
+  }
+
+  disconnected();
+
+});
+
+// SYNC BUTTON
+
+syncButton.addEventListener("click", async () => {
+
+  try {
+
+    if (!characteristic) {
+      throw new Error("Not connected");
+    }
+
+    const timestamp =
+      Math.floor(Date.now() / 1000);
+
+    const data =
+      new TextEncoder().encode(timestamp.toString());
+
+    await characteristic.writeValueWithResponse(data);
+
+    statusText.textContent =
+      "Time sent: " + timestamp;
+
+  } catch(error) {
+
+    statusText.textContent =
+      "Sync error: " + error.message;
+
+    console.error(error);
+
+  }
+
+});
+
+// BROWSER CHECK
+
+if (!navigator.bluetooth) {
+
+  statusText.textContent =
+    "Warning: Web Bluetooth unavailable. Open using supported Chrome HTTPS.";
+
+}
+
+</script>
+
+</body>
+</html>
+
