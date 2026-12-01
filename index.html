@@ -1,235 +1,41 @@
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ESP32 Time Sync</title>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLEUtils.h>
 
-<style>
-body {
-  background: #101820;
-  color: white;
-  font-family: Arial, sans-serif;
-  text-align: center;
-  padding: 25px;
+#define SERVICE_UUID "12345678-1234-1234-1234-123456789000"
+#define CHARACTERISTIC_UUID "12345678-1234-1234-1234-123456789001"
+
+BLECharacteristic *pCharacteristic;
+
+void setup() {
+  Serial.begin(115200);
+
+  BLEDevice::init("ESP32_TIME_SYNC");
+
+  BLEServer *pServer = BLEDevice::createServer();
+
+  BLEService *pService =
+    pServer->createService(SERVICE_UUID);
+
+  pCharacteristic = pService->createCharacteristic(
+    CHARACTERISTIC_UUID,
+    BLECharacteristic::PROPERTY_READ |
+    BLECharacteristic::PROPERTY_WRITE
+  );
+
+  pCharacteristic->setValue("READY");
+
+  pService->start();
+
+  BLEAdvertising *pAdvertising =
+    BLEDevice::getAdvertising();
+
+  pAdvertising->addServiceUUID(SERVICE_UUID);
+  pAdvertising->start();
+
+  Serial.println("BLE SERVER READY");
 }
 
-.container {
-  max-width: 400px;
-  margin: auto;
-  background: #1d2b36;
-  padding: 25px;
-  border-radius: 18px;
+void loop() {
 }
-
-h1 {
-  font-size: 24px;
-}
-
-#clock {
-  font-size: 38px;
-  margin: 25px 0 5px;
-  font-weight: bold;
-}
-
-#date, #status {
-  color: #b9c7d1;
-  margin: 12px;
-}
-
-button {
-  width: 100%;
-  padding: 15px;
-  margin-top: 15px;
-  border: none;
-  border-radius: 10px;
-  font-size: 16px;
-  font-weight: bold;
-  cursor: pointer;
-}
-
-#connect {
-  background: #1685e5;
-  color: white;
-}
-
-#sync {
-  background: #20a568;
-  color: white;
-}
-
-button:disabled {
-  opacity: 0.4;
-}
-
-</style>
-</head>
-
-<body>
-
-<div class="container">
-
-<h1>ESP32 Time Sync</h1>
-
-<div id="clock">--:--:--</div>
-<div id="date">--/--/----</div>
-
-<button id="connect">CONNECT ESP32</button>
-<button id="sync" disabled>SYNC TIME</button>
-
-<div id="status">Disconnected</div>
-
-</div>
-
-<script>
-
-const SERVICE_UUID =
-"12345678-1234-1234-1234-123456789000";
-
-const CHARACTERISTIC_UUID =
-"12345678-1234-1234-1234-123456789001";
-
-let characteristic = null;
-
-function updateClock() {
-
-  const now = new Date();
-
-  document.getElementById("clock").textContent =
-    now.toLocaleTimeString("en-GB", {
-      hour12: false
-    });
-
-  document.getElementById("date").textContent =
-    now.toLocaleDateString("en-GB");
-
-}
-
-setInterval(updateClock, 1000);
-updateClock();
-
-
-
-document.getElementById("connect").onclick =
-async function() {
-
-  const status = document.getElementById("status");
-
-  try {
-
-    if (!navigator.bluetooth) {
-      throw new Error(
-        "Web Bluetooth tidak disokong oleh browser ini."
-      );
-    }
-
-    status.textContent = "Opening Bluetooth picker...";
-
-    const device = await navigator.bluetooth.requestDevice({
-      acceptAllDevices: true,
-      optionalServices: [SERVICE_UUID]
-    });
-
-    status.textContent = "Connecting to " + device.name + "...";
-
-    device.addEventListener("gattserverdisconnected", () => {
-      characteristic = null;
-      document.getElementById("sync").disabled = true;
-      status.textContent = "Disconnected";
-    });
-
-    const server = await device.gatt.connect();
-
-    const service = await server.getPrimaryService(SERVICE_UUID);
-
-    characteristic =
-      await service.getCharacteristic(CHARACTERISTIC_UUID);
-
-    status.textContent = "Connected to ESP32!";
-
-    document.getElementById("sync").disabled = false;
-
-  } catch(error) {
-
-    status.textContent = "Error: " + error.message;
-    console.error(error);
-
-  }
-
-};
-
-  try {
-
-    document.getElementById("status").textContent =
-      "Searching ESP32...";
-
-    const device = await navigator.bluetooth.requestDevice({
-      filters: [
-        { name: "ESP32_TIME_SYNC" }
-      ],
-      optionalServices: [SERVICE_UUID]
-    });
-
-    device.addEventListener("gattserverdisconnected", () => {
-      characteristic = null;
-      document.getElementById("sync").disabled = true;
-      document.getElementById("status").textContent =
-        "Disconnected";
-    });
-
-    const server = await device.gatt.connect();
-
-    const service =
-      await server.getPrimaryService(SERVICE_UUID);
-
-    characteristic =
-      await service.getCharacteristic(CHARACTERISTIC_UUID);
-
-    document.getElementById("status").textContent =
-      "Connected to ESP32!";
-
-    document.getElementById("sync").disabled = false;
-
-  } catch(error) {
-
-    document.getElementById("status").textContent =
-      "Error: " + error.message;
-
-  }
-
-};
-
-
-document.getElementById("sync").onclick =
-async function() {
-
-  try {
-
-    if (!characteristic) return;
-
-    // Phone time in Unix seconds
-    const timestamp =
-      Math.floor(Date.now() / 1000);
-
-    const data =
-      new TextEncoder().encode(timestamp.toString());
-
-    await characteristic.writeValueWithResponse(data);
-
-    document.getElementById("status").textContent =
-      "Time sent: " + timestamp;
-
-  } catch(error) {
-
-    document.getElementById("status").textContent =
-      "Sync error: " + error.message;
-
-  }
-
-};
-
-</script>
-
-</body>
-</html>
